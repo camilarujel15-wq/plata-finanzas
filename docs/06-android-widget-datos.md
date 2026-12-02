@@ -108,3 +108,11 @@ Cada persona instala el mismo `Plata.apk` y crea **su propia cuenta** de respald
 - **Monto:** el teclado numérico se abre al tocar el monto (y al empezar un registro nuevo). Se oculta al elegir una cuenta o una categoría, al tocar *Listo* o al escribir una nota.
 - **Cuentas en cuadrícula**, como las categorías y ordenadas de más a menos usadas (90 días): hasta 4 cuentas en una fila, de 5 a 8 en dos filas, y con más de 8 se muestran las 7 más usadas más *+N*. La cuenta elegida siempre queda visible.
 - **Widget:** la pantalla rápida tiene un campo de nota opcional, con el teclado del sistema y la hoja que sube para no taparlo. Cuentas y categorías también van en cuadrícula. La nota llega a la app como comercio/nota del movimiento.
+
+## 6.13 Borrar todo y cierre del widget (v1.6)
+- **Ajustes → Borrar datos → Borrar todos mis datos:** borra cuentas, movimientos, metas, presupuestos, gastos fijos, deudas, inversiones y categorías de este celular **y de la nube**, en una sola operación del servidor (`delete_my_data`, todo o nada). La cuenta de respaldo se conserva, vacía.
+- **Eliminar mi cuenta de respaldo:** lo anterior y además el usuario (`delete_my_account`).
+- Ambas piden escribir **BORRAR**. La sincronización queda en pausa durante el borrado para no volver a subir nada, y se descarta lo pendiente del widget. Si la nube falla, no se toca nada local.
+- "Cargar datos de ejemplo" solo está disponible sin sesión, para no guardar datos de prueba en la nube.
+- **Widget:** la hoja de registro rápido usa su propia animación de entrada y salida. Al guardar, primero se oculta el teclado y la hoja se desliza hacia abajo; recién entonces se cierra la pantalla. La animación de sistema tipo "teclado" podía quedar congelada a medias.
+- Migración: `supabase/migrations/0007_borrar_datos_y_cuenta.sql`.

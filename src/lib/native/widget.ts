@@ -95,6 +95,12 @@ export async function drainWidgetQueue(): Promise<number> {
   return n;
 }
 
+/** Descarta lo que quedó pendiente en el widget (al borrar todos los datos). */
+export async function discardWidgetQueue() {
+  if (!isNative()) return;
+  await PlataWidget.drainPending().catch(() => {});
+}
+
 export async function requestPinWidget() {
   if (!isNative()) return { supported: false, installed: false };
   return PlataWidget.requestPin();

@@ -40,6 +40,17 @@ export function fromRow<T extends Syncable>(row: Record<string, unknown>): T {
 const PUSH_ORDER: Collection[] = ["accounts", "categories", "goals", "budgets", "recurring", "transactions", "contributions", "rules", "alerts"];
 
 let running: Promise<void> | null = null;
+/** Mientras se borran los datos, la sincronización queda en pausa (para no volver a subir nada). */
+let paused = false;
+
+export async function pauseSync(): Promise<void> {
+  paused = true;
+  if (running) await running.catch(() => {});
+}
+
+export function resumeSync() {
+  paused = false;
+}
 
 /**
  * Sincronización offline-first:
@@ -48,6 +59,7 @@ let running: Promise<void> | null = null;
  * Las bajas son lógicas (`deleted_at`) para que se propaguen entre dispositivos.
  */
 export function syncNow(): Promise<void> {
+  if (paused) return Promise.resolve();
   if (running) return running;
   running = (async () => {
     const sb = getSupabase();

@@ -17,6 +17,8 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.text.InputType;
+import android.view.animation.AccelerateInterpolator;
+import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -62,6 +64,9 @@ public class QuickEntryActivity extends Activity {
     private TextView typeIncome;
     private TextView saveButton;
     private EditText noteInput;
+    private View rootView;
+    private View sheetView;
+    private boolean closing = false;
 
     // Paleta (claro / oscuro)
     private int cBg, cSurface2, cInk, cMuted, cLine, cBrand, cBrandInk, cNeg, cPos;
@@ -100,6 +105,51 @@ public class QuickEntryActivity extends Activity {
         }
         setContentView(buildUi());
         refresh();
+        // Entrada propia (deslizar hacia arriba). La animación de sistema tipo "teclado" podía quedar
+        // congelada a medias al cerrar la pantalla justo después de guardar.
+        if (sheetView != null) {
+            rootView.setAlpha(0f);
+            sheetView.post(() -> {
+                sheetView.setTranslationY(sheetView.getHeight());
+                rootView.animate().alpha(1f).setDuration(160).start();
+                sheetView.animate().translationY(0).setDuration(220).setInterpolator(new DecelerateInterpolator()).start();
+            });
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        close();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // Si el usuario sale (inicio, recientes), no dejar la hoja a medio camino.
+        if (!closing && isFinishing()) overridePendingTransition(0, 0);
+    }
+
+    /** Cierra ocultando primero el teclado y deslizando la hoja; recién al terminar se finaliza. */
+    private void close() {
+        if (closing) return;
+        closing = true;
+        forceHideKeyboard();
+        if (sheetView == null || rootView == null) {
+            finishClean();
+            return;
+        }
+        rootView.animate().alpha(0f).setDuration(180).start();
+        sheetView.animate()
+                .translationY(sheetView.getHeight())
+                .setDuration(180)
+                .setInterpolator(new AccelerateInterpolator())
+                .withEndAction(this::finishClean)
+                .start();
+    }
+
+    private void finishClean() {
+        finishAndRemoveTask();
+        overridePendingTransition(0, 0);
     }
 
     // ───────────────────────── UI ─────────────────────────
@@ -107,7 +157,8 @@ public class QuickEntryActivity extends Activity {
     private View buildUi() {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(0x99000000);
-        root.setOnClickListener(v -> finish());
+        root.setOnClickListener(v -> close());
+        rootView = root;
 
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
@@ -118,6 +169,7 @@ public class QuickEntryActivity extends Activity {
         float r = dp(28);
         bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
         sheet.setBackground(bg);
+        sheetView = sheet;
         FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         root.addView(sheet, slp);
 
@@ -381,8 +433,8 @@ public class QuickEntryActivity extends Activity {
         JSONObject cat = findById(snap.optJSONArray("expense".equals(type) ? "categories" : "incomeCategories"), categoryId);
         JSONObject acc = findById(snap.optJSONArray("accounts"), accountId);
         String what = ("income".equals(type) ? "Ingreso " : "Gasto ") + WidgetStore.formatMoney(cents, acc != null ? acc.optString("currency", "PEN") : "PEN");
-        Toast.makeText(this, "✓ " + what + (cat != null ? " · " + cat.optString("name") : ""), Toast.LENGTH_SHORT).show();
-        finish();
+        Toast.makeText(getApplicationContext(), "✓ " + what + (cat != null ? " · " + cat.optString("name") : ""), Toast.LENGTH_SHORT).show();
+        close();
     }
 
     private void vibrate() {
@@ -393,6 +445,14 @@ public class QuickEntryActivity extends Activity {
     }
 
     // ───────────────────────── Helpers ─────────────────────────
+
+    /** Oculta el teclado del sistema aunque el foco esté en otra vista. */
+    private void forceHideKeyboard() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        View focus = getCurrentFocus();
+        if (imm != null) imm.hideSoftInputFromWindow(focus != null ? focus.getWindowToken() : getWindow().getDecorView().getWindowToken(), 0);
+        if (noteInput != null) noteInput.clearFocus();
+    }
 
     private void hideKeyboard() {
         if (noteInput == null || !noteInput.hasFocus()) return;

@@ -7,7 +7,6 @@ import { COLLECTIONS, useStore, type FinanceData } from "@/lib/store/store";
 import { useUI } from "@/lib/store/ui";
 import { PageHeader, Section, Segmented } from "@/components/ui/bits";
 import { buildDemoData } from "@/lib/store/demo";
-import { seedCategories } from "@/lib/domain/defaults";
 import { isCloudEnabled } from "@/lib/sync/supabase";
 import { signOut, useCloudUser } from "@/lib/sync/auth";
 import { CloudLogin } from "@/components/cloud/CloudLogin";
@@ -17,6 +16,9 @@ import { requestPinWidget } from "@/lib/native/widget";
 import { SecuritySection } from "@/components/security/SecuritySection";
 import { CurrencySection } from "@/components/settings/CurrencySection";
 import { syncNow } from "@/lib/sync/engine";
+import { wipeEverything } from "@/lib/sync/wipe";
+import { Sheet } from "@/components/ui/Sheet";
+import { useRouter } from "next/navigation";
 
 function download(name: string, content: string, type: string) {
   const url = URL.createObjectURL(new Blob([content], { type }));
@@ -116,26 +118,7 @@ export default function Ajustes() {
         </div>
       </Section>
 
-      <Section title="Zona de pruebas">
-        <div className="card grid gap-2 p-4">
-          <button
-            className="btn-ghost"
-            onClick={() => confirm("¿Reemplazar todo con datos de ejemplo?") && s.replaceAll(buildDemoData(), { onboarded: true })}
-          >
-            Cargar datos de ejemplo
-          </button>
-          <button
-            className="btn-danger"
-            onClick={() => {
-              if (!confirm("Se borrarán todos los datos de este dispositivo. Descarga un respaldo antes si lo necesitas. ¿Continuar?")) return;
-              s.replaceAll({ accounts: [], categories: seedCategories(), transactions: [], budgets: [], goals: [], contributions: [], rules: [], alerts: [], recurring: [] }, { onboarded: false, defaultAccountId: null, lastAccountId: null });
-              toast({ title: "Datos borrados" });
-            }}
-          >
-            Borrar todos los datos locales
-          </button>
-        </div>
-      </Section>
+      <DataSection />
       <p className="mt-8 text-center text-xs text-muted">Plata 1.0 · Tus datos son tuyos</p>
     </div>
   );
@@ -258,5 +241,102 @@ function WidgetSection() {
         )}
       </div>
     </Section>
+  );
+}
+
+/** Datos de ejemplo y borrado total (este celular + nube). */
+function DataSection() {
+  const s = useStore();
+  const toast = useUI((u) => u.toast);
+  const router = useRouter();
+  const { user } = useCloudUser();
+  const [mode, setMode] = useState<"data" | "account" | null>(null);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+
+  const run = async () => {
+    setBusy(true);
+    setMsg("");
+    const r = await wipeEverything({ deleteAccount: mode === "account" });
+    setBusy(false);
+    if (!r.ok) return setMsg(r.message);
+    setMode(null);
+    setTyped("");
+    toast({ title: mode === "account" ? "Cuenta eliminada" : "Todos tus datos fueron borrados", body: r.cloud ? "También se borraron de la nube." : undefined, tone: "success" });
+    router.push("/");
+  };
+
+  return (
+    <>
+      <Section title="Datos de ejemplo">
+        <div className="card p-4">
+          <button
+            className="btn-ghost w-full"
+            onClick={() => {
+              if (user) {
+                toast({ title: "Cierra sesión primero", body: "Así los datos de ejemplo no se mezclan con los tuyos en la nube.", tone: "warn" }, 6000);
+                return;
+              }
+              if (confirm("¿Reemplazar lo de este celular con datos de ejemplo?")) s.replaceAll(buildDemoData(), { onboarded: true });
+            }}
+          >
+            Cargar datos de ejemplo
+          </button>
+          <p className="mt-2 text-xs text-muted">Solo disponible sin sesión de respaldo, para no guardar datos de prueba en tu nube.</p>
+        </div>
+      </Section>
+
+      <Section title="Borrar datos">
+        <div className="card grid gap-3 p-4 text-sm">
+          <div>
+            <button className="btn-danger w-full" onClick={() => setMode("data")}>
+              Borrar todos mis datos
+            </button>
+            <p className="mt-1.5 text-xs leading-relaxed text-muted">
+              Elimina cuentas, movimientos, metas, presupuestos, gastos fijos y categorías {user ? "de este celular y de la nube" : "de este celular"}. {user ? "Tu cuenta de respaldo se mantiene, vacía." : ""}
+            </p>
+          </div>
+          {user && (
+            <div className="border-t border-line pt-3">
+              <button className="btn-danger w-full" onClick={() => setMode("account")}>
+                Eliminar mi cuenta de respaldo
+              </button>
+              <p className="mt-1.5 text-xs leading-relaxed text-muted">Borra todos tus datos y además tu usuario ({user.email}). No se puede deshacer.</p>
+            </div>
+          )}
+        </div>
+      </Section>
+
+      <Sheet
+        open={mode !== null}
+        onClose={() => {
+          if (busy) return;
+          setMode(null);
+          setTyped("");
+          setMsg("");
+        }}
+        title={mode === "account" ? "Eliminar cuenta" : "Borrar todos los datos"}
+        footer={
+          <button className="btn w-full bg-neg text-white" disabled={typed.trim().toUpperCase() !== "BORRAR" || busy} onClick={run}>
+            {busy ? "Borrando…" : mode === "account" ? "Eliminar cuenta y datos" : "Borrar todo"}
+          </button>
+        }
+      >
+        <div className="grid gap-3 text-sm">
+          <p className="leading-relaxed text-muted">
+            Se borrará <b className="text-ink">todo</b>: cuentas, movimientos, metas, presupuestos, gastos fijos, deudas, inversiones y categorías
+            {user ? <> de este celular <b className="text-ink">y de la nube</b></> : " de este celular"}
+            {mode === "account" ? ", y tu usuario de respaldo" : ""}. Esta acción no se puede deshacer.
+          </p>
+          <p className="text-muted">Si quieres conservar una copia, descarga antes el respaldo (más arriba, en “Tus datos”).</p>
+          <label className="label mb-0" htmlFor="confirm-wipe">
+            Escribe <b className="text-ink">BORRAR</b> para confirmar
+          </label>
+          <input id="confirm-wipe" className="input" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="BORRAR" />
+          {msg && <p className="rounded-xl bg-neg/10 px-4 py-3 text-neg">{msg}</p>}
+        </div>
+      </Sheet>
+    </>
   );
 }
